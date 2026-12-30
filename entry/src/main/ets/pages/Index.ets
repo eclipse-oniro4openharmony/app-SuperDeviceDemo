@@ -14,6 +14,35 @@ interface ChatMessage {
   timestamp: number
 }
 
+class MessageDataSource implements IDataSource {
+  private messages: ChatMessage[]
+  private listeners: Set<DataChangeListener> = new Set<DataChangeListener>()
+
+  constructor(messages: ChatMessage[]) {
+    this.messages = messages
+  }
+
+  totalCount(): number {
+    return this.messages.length
+  }
+
+  getData(index: number): ChatMessage {
+    return this.messages[index]
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    this.listeners.add(listener)
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    this.listeners.delete(listener)
+  }
+
+  reload(): void {
+    this.listeners.forEach((listener: DataChangeListener) => listener.onDataReloaded())
+  }
+}
+
 @Entry
 @Component
 struct Index {
@@ -31,7 +60,8 @@ struct Index {
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
   private kvStoreModel: KvStoreModel = new KvStoreModel();
   @State receivedList: string[] = []
-  @State allMessages: ChatMessage[] = []  // 合并的消息列表，按时间排序
+  private readonly allMessages: ChatMessage[] = []  // 合并的消息列表，按时间排序
+  private messageSource: MessageDataSource = new MessageDataSource(this.allMessages)
   private scroller: Scroller = new Scroller()  // 滚动控制器
   @State isSyncing: boolean = false  // 同步状态
   private lastReceivedCount: number = 0  // 跟踪上次处理的接收消息数量
@@ -49,7 +79,8 @@ struct Index {
     // 清空本地状态，确保从干净状态开始
     this.messageList = []
     this.receivedList = []
-    this.allMessages = []
+    this.allMessages.length = 0
+    this.messageSource.reload()
     this.lastReceivedCount = 0
     Log.info('Index', '✅ Cleared all local message state')
     
@@ -367,6 +398,7 @@ struct Index {
     
     // 按时间排序
     this.allMessages.sort((a, b) => a.timestamp - b.timestamp)
+    this.messageSource.reload()
     
     // 使用包含本地 networkId 的唯一 key，这样对方可以识别消息来源
     // 关键修复：本地启动的设备（发起连接的）使用 sender key
@@ -441,6 +473,7 @@ struct Index {
       
       // 按时间排序
       this.allMessages.sort((a, b) => a.timestamp - b.timestamp)
+      this.messageSource.reload()
       
       // 滚动到底部
       setTimeout(() => {
@@ -591,7 +624,7 @@ struct Index {
       // 消息列表区域
       List({ space: 8, scroller: this.scroller }) {
         // 显示所有消息（按时间排序）
-        ForEach(this.allMessages, (item: ChatMessage, index: number) => {
+        LazyForEach(this.messageSource, (item: ChatMessage) => {
           ListItem() {
             this.MessageBubble(item.content, item.isSent)
           }
